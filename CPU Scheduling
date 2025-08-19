@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CPU Scheduling Simulator</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      max-width: 900px;
+      margin: auto;
+    }
+    table, th, td {
+      border: 1px solid #999;
+      border-collapse: collapse;
+      padding: 6px 10px;
+      text-align: center;
+    }
+    .gantt-bar {
+      display: flex;
+      margin-top: 20px;
+      height: 40px;
+      align-items: center;
+      font-weight: bold;
+      font-size: 14px;
+    }
+    .gantt-bar div {
+      border: 1px solid black;
+      background-color: #a7cdf0;
+      margin-right: 2px;
+      line-height: 40px;
+      color: #333;
+      position: relative;
+      transition: background-color 0.5s;
+      cursor: default;
+    }
+    .gantt-bar div.highlight {
+      background-color: #f59a42 !important;
+      color: white;
+    }
+    #quantumLabel {
+      margin-left: 10px;
+    }
+    .final-table {
+      margin-top: 20px;
+      width: 100%;
+    }
+    h1, h3 {
+      text-align: center;
+    }
+    .gantt-table {
+      margin-top: 20px;
+      width: 100%;
+      border-collapse: collapse;
+    }
+  </style>
+</head>
+<body>
+  <h1>CPU Scheduling Simulator</h1>
+
+  <h3>Add Process Details</h3>
+  <form id="processForm">
+    <label>Arrival Time: <input type="number" id="arrival" min="0" required></label>
+    <label>Burst Time: <input type="number" id="burst" min="1" required></label>
+    <label>Priority: <input type="number" id="priority" min="1" required></label>
+    <button type="submit">Add Process</button>
+  </form>
+
+  <h3>Processes:</h3>
+  <table id="processTable" class="final-table">
+    <thead>
+      <tr>
+        <th>Process ID</th>
+        <th>Arrival Time</th>
+        <th>Burst Time</th>
+        <th>Priority</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Select Scheduling Algorithm:</h3>
+  <select id="algorithm">
+    <option value="fcfs">First Come First Serve (FCFS)</option>
+    <option value="sjf">Shortest Job First (Non-preemptive)</option>
+    <option value="priority">Priority Scheduling</option>
+    <option value="rr">Round Robin</option>
+  </select>
+  <label id="quantumLabel" style="display:none;">Time Quantum: <input type="number" id="quantum" value="2" min="1" style="width: 50px;"></label>
+  <br /><br />
+  <button onclick="runSimulation()">Run Simulation</button>
+
+  <h3>Gantt Chart (Bar):</h3>
+  <div class="gantt-bar" id="ganttChartBar"></div>
+
+  <h3>Gantt Chart (Table):</h3>
+  <table class="gantt-table" id="ganttChartTable">
+    <thead>
+      <tr>
+        <th>Process</th>
+        <th>Start Time</th>
+        <th>End Time</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Final Table:</h3>
+  <table class="final-table" id="finalTable">
+    <thead>
+      <tr>
+        <th>Process ID</th>
+        <th>Arrival Time</th>
+        <th>Burst Time</th>
+        <th>Completion Time</th>
+        <th>Turnaround Time</th>
+        <th>Waiting Time</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+<script>
+  let processes = [];
+  let processCounter = 1;
+
+  const processForm = document.getElementById("processForm");
+  const processTableBody = document.querySelector("#processTable tbody");
+  const algorithmSelect = document.getElementById("algorithm");
+  const quantumLabel = document.getElementById("quantumLabel");
+  const quantumInput = document.getElementById("quantum");
+
+  processForm.addEventListener("submit", e => {
+    e.preventDefault();
+    const arrival = parseInt(document.getElementById("arrival").value);
+    const burst = parseInt(document.getElementById("burst").value);
+    const priority = parseInt(document.getElementById("priority").value);
+
+    processes.push({
+      pid: "P" + processCounter++,
+      arrival,
+      burst,
+      priority
+    });
+    updateProcessTable();
+    processForm.reset();
+  });
+
+  algorithmSelect.addEventListener("change", () => {
+    quantumLabel.style.display = algorithmSelect.value === "rr" ? "inline" : "none";
+  });
+
+  function updateProcessTable() {
+    processTableBody.innerHTML = "";
+    processes.forEach(p => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${p.pid}</td>
+        <td>${p.arrival}</td>
+        <td>${p.burst}</td>
+        <td>${p.priority}</td>
+      `;
+      processTableBody.appendChild(tr);
+    });
+  }
+
+  function runSimulation() {
+    if (processes.length === 0) {
+      alert("Please add at least one process.");
+      return;
+    }
+
+    const algo = algorithmSelect.value;
+    const quantum = parseInt(quantumInput.value) || 2;
+
+    // Deep copy to avoid mutation
+    const procCopy = JSON.parse(JSON.stringify(processes));
+
+    // Schedule array will hold objects: {pid, start, end}
+    let schedule = [];
+
+    if (algo === "fcfs") {
+      procCopy.sort((a, b) => a.arrival - b.arrival);
+      let time = 0;
+      procCopy.forEach(p => {
+        time = Math.max(time, p.arrival);
+        schedule.push({ pid: p.pid, start: time, end: time + p.burst });
+        time += p.burst;
+      });
+    }
+    else if (algo === "sjf") {
+      let time = 0;
+      let completed = 0;
+      let n = procCopy.length;
+      let done = Array(n).fill(false);
+
+      while (completed < n) {
+        let idx = -1;
+        let minBurst = Infinity;
+        for (let i = 0; i < n; i++) {
+          if (!done[i] && procCopy[i].arrival <= time && procCopy[i].burst < minBurst) {
+            minBurst = procCopy[i].burst;
+            idx = i;
+          }
+        }
+        if (idx !== -1) {
+          schedule.push({ pid: procCopy[idx].pid, start: time, end: time + procCopy[idx].burst });
+          time += procCopy[idx].burst;
+          done[idx] = true;
+          completed++;
+        } else {
+          time++;
+        }
+      }
+    }
+    else if (algo === "priority") {
+      let time = 0;
+      let completed = 0;
+      let n = procCopy.length;
+      let done = Array(n).fill(false);
+
+      while (completed < n) {
+        let idx = -1;
+        let minPriority = Infinity;
+        for (let i = 0; i < n; i++) {
+          if (!done[i] && procCopy[i].arrival <= time && procCopy[i].priority < minPriority) {
+            minPriority = procCopy[i].priority;
+            idx = i;
+          }
+        }
+        if (idx !== -1) {
+          schedule.push({ pid: procCopy[idx].pid, start: time, end: time + procCopy[idx].burst });
+          time += procCopy[idx].burst;
+          done[idx] = true;
+          completed++;
+        } else {
+          time++;
+        }
+      }
+    }
+    else if (algo === "rr") {
+      let time = 0;
+      let n = procCopy.length;
+      let queue = [];
+      let remaining = {};
+      procCopy.forEach(p => remaining[p.pid] = p.burst);
+
+      // Sort by arrival to start correctly
+      procCopy.sort((a,b) => a.arrival - b.arrival);
+      let arrived = new Set();
+
+      // Add all processes arriving at 0 time
+      procCopy.forEach(p => {
+        if (p.arrival <= time) {
+          queue.push(p.pid);
+          arrived.add(p.pid);
+        }
+      });
+
+      while (Object.keys(remaining).length > 0) {
+        if (queue.length === 0) {
+          time++;
+          procCopy.forEach(p => {
+            if (p.arrival <= time && !arrived.has(p.pid)) {
+              queue.push(p.pid);
+              arrived.add(p.pid);
+            }
+          });
+          continue;
+        }
+        const pid = queue.shift();
+        const execTime = Math.min(remaining[pid], quantum);
+        schedule.push({ pid, start: time, end: time + execTime });
+        time += execTime;
+        remaining[pid] -= execTime;
+
+        // Check for new arrivals during this time slice
+        procCopy.forEach(p => {
+          if (p.arrival > time - execTime && p.arrival <= time && !arrived.has(p.pid)) {
+            queue.push(p.pid);
+            arrived.add(p.pid);
+          }
+        });
+
+        if (remaining[pid] > 0) {
+          queue.push(pid);
+        } else {
+          delete remaining[pid];
+        }
+      }
+    }
+
+    renderGantt(schedule, algo === "rr");
+    renderGanttTable(schedule);
+    renderFinalTable(schedule, procCopy);
+  }
+
+  // Render gantt chart bars with animation for Round Robin
+  function renderGantt(schedule, animate = false) {
+    const ganttDiv = document.getElementById("ganttChartBar");
+    ganttDiv.innerHTML = "";
+
+    let i = 0;
+    function nextStep() {
+      if (i >= schedule.length) return;
+      const seg = document.createElement("div");
+      const dur = schedule[i].end - schedule[i].start;
+      seg.style.flex = dur + " 0 0"; // proportional width
+      seg.textContent = schedule[i].pid + " (" + schedule[i].start + "-" + schedule[i].end + ")";
+      ganttDiv.appendChild(seg);
+      if (animate) {
+        seg.classList.add("highlight");
+        setTimeout(() => {
+          seg.classList.remove("highlight");
+          i++;
+          nextStep();
+        }, 600);
+      } else {
+        i++;
+        nextStep();
+      }
+    }
+    nextStep();
+  }
+
+  // Render Gantt Chart Table
+  function renderGanttTable(schedule) {
+    const tbody = document.querySelector("#ganttChartTable tbody");
+    tbody.innerHTML = "";
+    schedule.forEach(s => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${s.pid}</td><td>${s.start}</td><td>${s.end}</td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  // Calculate and render final table with Completion, TAT, WT
+  function renderFinalTable(schedule, procCopy) {
+    // Completion time for each process = max end time from schedule
+    const completion = {};
+    schedule.forEach(s => {
+      if (!completion[s.pid] || s.end > completion[s.pid]) {
+        completion[s.pid] = s.end;
+      }
+    });
+
+    // Build final table data
+    let tbody = document.querySelector("#finalTable tbody");
+    tbody.innerHTML = "";
+
+    procCopy.forEach(p => {
+      const comp = completion[p.pid];
+      const tat = comp - p.arrival;
+      const wt = tat - p.burst;
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${p.pid}</td>
+        <td>${p.arrival}</td>
+        <td>${p.burst}</td>
+        <td>${comp}</td>
+        <td>${tat}</td>
+        <td>${wt}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+</script>
+</body>
+</html>
